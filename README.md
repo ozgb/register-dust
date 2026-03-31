@@ -5,13 +5,21 @@ Scripts for registering NIGHT for DUST generation on the Midnight network.
 ## Prerequisites
 
 - Node.js
-- A proving server running at `localhost:6300` (required by `register-dust` and `wallet-status`)
+- A proof server running at `localhost:6300` (required by `register-dust`)
 - A hex-encoded wallet seed in a file
 
 ## Install
 
 ```bash
 npm install
+```
+
+## Proof server
+
+`register-dust` needs a local proof server for transaction finalization. Start one with:
+
+```bash
+docker run -p 6300:6300 midnightntwrk/proof-server:8.0.3
 ```
 
 ## Generate a seed
@@ -24,7 +32,7 @@ openssl rand -hex 32 > seed.hex
 
 ### show-address
 
-Display wallet addresses (unshielded, shielded, dust) derived from a seed. Does not require network access or a proving server.
+Display wallet addresses (unshielded, shielded, dust) derived from a seed. Does not require network access or a proof server.
 
 ```bash
 node show-address.mjs --seed seed.hex [--network preview|preprod]

@@ -34,7 +34,7 @@ Options:
   -n, --network <name>   Target network: "preview" or "preprod" (default: preview)
   -h, --help             Show this help message
 
-Requires a proving server running at localhost:6300.`);
+Requires a proof server running at localhost:6300.`);
   process.exit(0);
 }
 
@@ -115,8 +115,28 @@ function deriveAllKeys(seed) {
 
 // --- Main ---
 
+async function checkProofServer() {
+  try {
+    const res = await fetch(`${configuration.provingServerUrl}ready`);
+    const body = await res.json();
+    if (body.status === 'ok') {
+      console.log('Proof server: ok');
+      return;
+    }
+    console.error(`Proof server returned unexpected status: ${JSON.stringify(body)}`);
+  } catch {
+    console.error(`Cannot reach proof server at ${configuration.provingServerUrl}`);
+    console.error('Start one with:\n');
+    console.error('  docker run -p 6300:6300 midnightntwrk/proof-server:8.0.3\n');
+    process.exit(1);
+  }
+}
+
 async function main() {
   console.log(`Network: ${network}`);
+
+  await checkProofServer();
+
   console.log('Deriving keys...');
 
   const derivedKeys = deriveAllKeys(seed);
@@ -168,21 +188,37 @@ async function main() {
 
   console.log('Registering NIGHT UTxOs for DUST generation...');
 
-  await wallet
-    .registerNightUtxosForDustGeneration(
+  try {
+    console.log('  Creating registration recipe...');
+    const recipe = await wallet.registerNightUtxosForDustGeneration(
       unshielded.availableCoins,
       unshieldedKeystore.getPublicKey(),
       (payload) => unshieldedKeystore.signData(payload),
-    )
-    .then((recipe) => wallet.finalizeRecipe(recipe))
-    .then((tx) => wallet.submitTransaction(tx));
+    );
 
-  console.log('Registration submitted successfully.');
+    console.log('  Finalizing (proving)...');
+    const tx = await wallet.finalizeRecipe(recipe);
+
+    console.log('  Submitting transaction...');
+    const result = await wallet.submitTransaction(tx);
+
+    const txHash = result?.hash ?? result?.transactionHash ?? result;
+    console.log(`Registration submitted: ${txHash}`);
+  } catch (err) {
+    if (err.message?.includes('ECONNREFUSED') || err.message?.includes('fetch failed')) {
+      console.error(`\nFailed to connect to proof server at ${configuration.provingServerUrl}`);
+      console.error('Make sure the proof server is running (default: localhost:6300).');
+    } else {
+      console.error('\nRegistration failed:', err.message ?? err);
+    }
+    await wallet.stop();
+    process.exit(1);
+  }
 
   await wallet.stop();
 }
 
 main().catch((err) => {
-  console.error('Fatal:', err);
+  console.error('Fatal:', err.message ?? err);
   process.exit(1);
 });
